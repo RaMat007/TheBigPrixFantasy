@@ -55,3 +55,32 @@ Para producción faltan la configuración del proxy HTTPS, un servicio systemd e
 - No habilitar selección de picks hasta verificar las reglas de cierre por zona horaria y sincronización de puntuaciones.
 - No reutilizar la base de desarrollo para ejecutar `init_db()` en producción.
 - El backend no maneja el estado de conexión a ZEUS ni sustituye configuraciones de Tailscale.
+
+## Puesta en producción del login
+
+La rama `work/react-login-cutover` incluye la interfaz existente y hace que
+FastAPI entregue **React compilado** en `/` y `/login` junto con `/api`.
+No se necesita exponer Vite ni el puerto 8090. Antes de integrar en ZEUS,
+comprueba el estado de Git y conserva cualquier cambio local.
+
+1. Compila con `cd frontend && npm ci && npm run build`. Mantén
+   `BIGPRIX_COOKIE_SECURE=true` y la configuración existente de base y
+   sesiones en el servicio `bigprix-api.service`.
+2. Reinicia únicamente el servicio de BigPrix API después de publicar el
+   código y la compilación. El proxy HTTPS del dominio público de BigPrix
+   debe apuntar toda la ruta al servicio en `127.0.0.1:8090`.
+3. Desde una red fuera de la tailnet, comprueba que el origen HTTPS devuelve
+   `200` en `/login` (con su JS cargado) y `/api/ready`.
+   Prueba la sesión de una cuenta autorizada, incluyendo recargar tras
+   entrar. La comprobación de disponibilidad no sustituye dicha prueba.
+4. Solo entonces despliega el cambio separado de Streamlit
+   (`work/react-login-handoff`) y configura `BIGPRIX_REACT_ORIGIN` con
+   ese origen HTTPS, sin ruta ni parámetros. Streamlit conserva los
+   usuarios ya conectados, el registro y la recuperación de contraseña.
+   El botón «Entrar a BigPrix» en la pestaña de login lleva a React sin
+   transportar credenciales ni tokens. No uses una IP privada o de Tailscale.
+5. Prueba el enlace desde el sitio habitual con una ventana privada. Para
+   revertir únicamente el traspaso, elimina `BIGPRIX_REACT_ORIGIN` del
+   despliegue de Streamlit; volverá a mostrar su formulario de login.
+
+No requiere migraciones de base, modificación de picks, ni apagar Streamlit.

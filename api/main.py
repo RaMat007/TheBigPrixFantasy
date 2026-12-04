@@ -6,6 +6,8 @@ import sys
 
 from fastapi import FastAPI, HTTPException, Request, Response, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, Field
 from itsdangerous import URLSafeTimedSerializer, BadSignature
@@ -229,3 +231,37 @@ def update_profile(body: ProfileUpdate, user=Depends(current_user)):
 
 # Registro de las rutas del dashboard React
 install_dashboard_routes(app, current_user)
+
+
+# ZEUS production: serve the built frontend and API on the same origin.
+_frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+
+
+@app.get("/api/ready", include_in_schema=False)
+def ready():
+    if not (_frontend_dist / "index.html").is_file() or not any((_frontend_dist / "assets").glob("*.js")):
+        raise HTTPException(503, "Frontend no compilado")
+    signer()
+    if os.getenv("BIGPRIX_COOKIE_SECURE", "true").lower() != "true":
+        raise HTTPException(503, "Sesiones HTTPS no configuradas")
+    try:
+        with cursor() as cur:
+            cur.execute(
+                "SELECT id, username, nombre, escuderia, is_admin, foto_perfil, "
+                "password_hash FROM usuarios LIMIT 0"
+            )
+    except Exception:
+        raise HTTPException(503, "Base de usuarios no disponible") from None
+    return {"status": "ready"}
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/login", include_in_schema=False)
+def frontend():
+    index = _frontend_dist / "index.html"
+    if not index.is_file():
+        raise HTTPException(503, "Frontend no compilado")
+    return FileResponse(index, headers={"Cache-Control": "no-store"})
+
+
+app.mount("/assets", StaticFiles(directory=_frontend_dist / "assets", check_dir=False), name="assets")

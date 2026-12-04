@@ -28,6 +28,7 @@ function App() {
  const [username,setUsername]=useState('')
  const [password,setPassword]=useState('')
  const [loginError,setLoginError]=useState('')
+ const [signingIn,setSigningIn]=useState(false)
  const [ranking,setRanking]=useState<{id:number;escuderia:string;puntos:number}[]>([])
  useEffect(()=>{
   fetch('/api/auth/me').then(r=>r.ok?r.json():null).then(d=>{if(d?.user)setUser(d.user)}).catch(()=>{})
@@ -38,10 +39,18 @@ function App() {
     .catch(e=>setError(e.message)).finally(()=>setLoading(false))
  },[])
  const nav=(id:Page)=>setPage(id)
- async function signIn(e:React.FormEvent){e.preventDefault();setLoginError('')
-  const res=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})})
-  if(!res.ok){setLoginError('No se pudo iniciar sesión. Revisa tus credenciales.');return}
-  const data=await res.json();setUser(data.user);setPassword('')
+ async function signIn(e:React.FormEvent){
+  e.preventDefault();if(signingIn)return;setLoginError('');setSigningIn(true)
+  try {
+   const res=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})})
+   if(res.status===401){setLoginError('Usuario o contraseña incorrectos.');return}
+   if(!res.ok)throw Error()
+   const session=await fetch('/api/auth/me',{cache:'no-store'})
+   if(!session.ok){setLoginError('No se pudo mantener la sesión. Abre BigPrix por HTTPS.');return}
+   const data=await session.json();setUser(data.user);setPassword('')
+  } catch {
+   setLoginError('No se pudo conectar con BigPrix. Intenta de nuevo.')
+  } finally {setSigningIn(false)}
  }
  async function signOut(){await fetch('/api/auth/logout',{method:'POST'});setUser(null);setRanking([])}
  useEffect(()=>{if(!user)return;
@@ -50,10 +59,10 @@ function App() {
  return <div className="shell">
    <aside className="side"><div className="logo"><span className="mark">B<span>P</span></span><div>THE BIG PRIX<small>FANTASY RACING</small></div></div>
     <p className="side-label">COMPETICIÓN</p><nav>{menu.map(m=><button key={m.id} onClick={()=>nav(m.id)} className={page===m.id?'selected':''}><m.icon size={18}/>{m.name}<ChevronRight size={14} className="arrow"/></button>)}</nav>
-    <div className="side-foot">TEMPORADA ACTIVA<strong>{season?.nombre||'No configurada'}</strong><small>React 2.0 · Vista preliminar</small></div></aside>
-   <main><header><div><span className="eyebrow">THE BIG PRIX FANTASY / 2026</span><h1>{menu.find(m=>m.id===page)?.name}</h1></div><div className="mode"><span className="pulse"/> {user?user.escuderia||user.username:"VISTA PRELIMINAR"}</div></header>
-    {error&&<div className="error">{error}. Comprueba que FastAPI esté activo en el puerto 8090.</div>}
-    {!user&&<form className="login-strip" onSubmit={signIn}><strong>Mi escudería</strong><input aria-label="Usuario" autoComplete="username" placeholder="Usuario" value={username} onChange={e=>setUsername(e.target.value)} required/><input aria-label="Contraseña" type="password" autoComplete="current-password" placeholder="Contraseña" value={password} onChange={e=>setPassword(e.target.value)} required/><button className="cta" type="submit">ENTRAR</button>{loginError&&<span role="alert">{loginError}</span>}</form>}
+    <div className="side-foot">TEMPORADA ACTIVA<strong>{season?.nombre||'No configurada'}</strong><small>React 2.0</small></div></aside>
+   <main><header><div><span className="eyebrow">THE BIG PRIX FANTASY / 2026</span><h1>{menu.find(m=>m.id===page)?.name}</h1></div><div className="mode"><span className="pulse"/> {user?user.escuderia||user.username:"SIN SESIÓN"}</div></header>
+    {error&&<div className="error">{error}. Intenta recargar en unos minutos.</div>}
+    {!user&&<form className="login-strip" onSubmit={signIn}><strong>Mi escudería</strong><input aria-label="Usuario" autoComplete="username" placeholder="Usuario" value={username} onChange={e=>setUsername(e.target.value)} required/><input aria-label="Contraseña" type="password" autoComplete="current-password" placeholder="Contraseña" value={password} onChange={e=>setPassword(e.target.value)} required/><button className="cta" type="submit" disabled={signingIn}>{signingIn?'ENTRANDO…':'ENTRAR'}</button>{loginError&&<span role="alert">{loginError}</span>}</form>}
     {user&&page!=='profile'&&<div className="account-strip compact-account">
      <Photo photo={user.foto_perfil} name={user.escuderia||user.username}
       onEdit={()=>nav('profile')}/>
