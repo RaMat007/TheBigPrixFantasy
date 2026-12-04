@@ -24,6 +24,7 @@ import json
 import matplotlib.pyplot as plt
 import io
 import os
+from urllib.parse import urlsplit, urlunsplit
 
 
 def _load_circuit_layouts():
@@ -345,27 +346,59 @@ if "user_id" not in st.session_state and not st.session_state.get("_logout_pendi
 # =========================
 # LOGIN
 # =========================
+def _react_login_url():
+    configured = os.environ.get("BIGPRIX_REACT_ORIGIN", "")
+    if not configured:
+        try:
+            configured = str(st.secrets.get("BIGPRIX_REACT_ORIGIN", ""))
+        except (FileNotFoundError, KeyError):
+            return ""
+    try:
+        origin = urlsplit(configured)
+        if (
+            origin.scheme != "https" or not origin.hostname
+            or origin.username is not None or origin.password is not None
+            or origin.query or origin.fragment or origin.path not in ("", "/")
+            or any(c.isspace() for c in configured)
+        ):
+            return ""
+        current = urlsplit(str(st.context.url))
+        if (current.hostname, current.port or 443) == (origin.hostname, origin.port or 443):
+            return ""
+        return urlunsplit((origin.scheme, origin.netloc, "/login", "", ""))
+    except ValueError:
+        return ""
+
+
 if "user_id" not in st.session_state:
     st.title("🏎️ TheBigPrixFantasy")
 
     tab_login, tab_registro, tab_reset = st.tabs(["Iniciar sesión", "Crear cuenta", "Restablecer contraseña"])
 
     with tab_login:
-        username = st.text_input("Usuario", key="login_user", autocomplete="username")
-        password = st.text_input("Contraseña", type="password", key="login_pass", autocomplete="current-password")
-        if st.button("Entrar", key="btn_login"):
-            user = validar_login(username, password)
-            if user:
-                st.session_state.pop("_logout_pending", None)
-                _cargar_usuario_en_sesion(user)
-                _recordar_usuario(user["id"])
-                # No forzar st.rerun: primero dejamos que el navegador confirme
-                # la escritura del cookie. El componente dispara el rerun al
-                # terminar y entonces aparece el dashboard.
-                st.success("Sesión iniciada. Cargando dashboard…")
-                st.stop()
-            else:
-                st.error("Credenciales incorrectas")
+        react_login_url = _react_login_url()
+        if react_login_url:
+            st.markdown(
+                f'<a href="{html.escape(react_login_url, quote=True)}" '
+                'target="_self" referrerpolicy="no-referrer">Entrar a BigPrix</a>',
+                unsafe_allow_html=True,
+            )
+        else:
+            username = st.text_input("Usuario", key="login_user", autocomplete="username")
+            password = st.text_input("Contraseña", type="password", key="login_pass", autocomplete="current-password")
+            if st.button("Entrar", key="btn_login"):
+                user = validar_login(username, password)
+                if user:
+                    st.session_state.pop("_logout_pending", None)
+                    _cargar_usuario_en_sesion(user)
+                    _recordar_usuario(user["id"])
+                    # No forzar st.rerun: primero dejamos que el navegador confirme
+                    # la escritura del cookie. El componente dispara el rerun al
+                    # terminar y entonces aparece el dashboard.
+                    st.success("Sesión iniciada. Cargando dashboard…")
+                    st.stop()
+                else:
+                    st.error("Credenciales incorrectas")
 
     with tab_reset:
         st.subheader("Restablecer contraseña")
